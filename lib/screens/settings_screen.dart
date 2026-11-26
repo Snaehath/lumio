@@ -1,236 +1,271 @@
 import 'package:flutter/material.dart';
-import '../models/ai_model.dart';
-import '../theme/app_theme.dart';
 
-class SettingsScreen extends StatelessWidget {
+import '../models/ai_model.dart';
+import '../state/lumio_controller.dart';
+import '../theme/app_theme.dart';
+import '../widgets/model_art.dart';
+import '../widgets/ui.dart';
+
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
-    required this.comfyOnline,
-    required this.checkingServer,
-    required this.onCheckServer,
+    required this.controller,
     required this.onClearHistory,
-    required this.historyCount,
     super.key,
   });
 
-  final bool? comfyOnline;
-  final bool checkingServer;
-  final VoidCallback onCheckServer;
+  final LumioController controller;
   final VoidCallback onClearHistory;
-  final int historyCount;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late final _url = TextEditingController(text: widget.controller.api.baseUrl);
+  String? _urlError;
+
+  @override
+  void dispose() {
+    _url.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveUrl() async {
+    FocusScope.of(context).unfocus();
+    final error = LumioController.validateServerUrl(_url.text);
+    setState(() => _urlError = error);
+    if (error != null) return;
+    await widget.controller.setServerUrl(_url.text);
+    if (mounted) _url.text = widget.controller.api.baseUrl;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
-      appBar: AppBar(
-        backgroundColor: AppColors.scaffoldBackground,
-        elevation: 0,
-        title: const Text(
-          'Settings',
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: AppColors.textPrimary,
-          ),
-        ),
-        centerTitle: false,
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
-          children: [
-            // Models Status Card (from D:\DevelopmentSide\AI-projects\sana-ai-image\api.py)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'COMFYUI WORKFLOWS',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.2,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-                InkWell(
-                  onTap: onCheckServer,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.refresh_rounded,
-                          size: 16,
-                          color: checkingServer ? Colors.amber : AppColors.textSecondary,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          checkingServer ? 'Checking…' : 'Check status',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: checkingServer ? Colors.amber : AppColors.textSecondary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceCard,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                children: [
-                  for (final m in AiModel.all) ...[
-                    Row(
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Text(
-                                  m.name,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.textPrimary,
-                                  ),
-                                ),
-                                if (m.hasLora) ...[
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.amberBadgeBg,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: AppColors.amberBadgeBorder,
-                                        width: 0.6,
-                                      ),
-                                    ),
-                                    child: const Text(
-                                      'LoRA 8 steps',
-                                      style: TextStyle(
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.amberBadgeText,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              m.workflowBackend,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Spacer(),
-                        Text(
-                          comfyOnline == true ? 'Ready' : 'Standby',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: comfyOnline == true
-                                ? AppColors.statusOnline
-                                : AppColors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (m != AiModel.all.last) const Divider(color: AppColors.border, height: 20),
-                  ],
-                ],
-              ),
-            ),
+    final c = widget.controller;
+    final status = c.connection;
+    final checking = status == ConnectionStatus.checking;
+    final count = c.history.length;
 
-            const SizedBox(height: 28),
-
-            // Storage & History
-            const Text(
-              'STORAGE & CACHE',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.2,
-                color: AppColors.textMuted,
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      children: [
+        const ScreenTitle('Settings'),
+        const SizedBox(height: 24),
+        const _Label('SERVER'),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _url,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _saveUrl(),
+                onChanged: (_) {
+                  if (_urlError != null) setState(() => _urlError = null);
+                },
+                decoration: InputDecoration(
+                  labelText: 'Lumio API address',
+                  hintText: 'http://192.168.1.10:8000',
+                  errorText: _urlError,
+                  prefixIcon: const Icon(Icons.dns_outlined),
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceCard,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              const SizedBox(height: 14),
+              Row(
                 children: [
-                  Text(
-                    '$historyCount images stored locally',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
-                    ),
+                  StatusDot(
+                    status.color,
+                    glow: status == ConnectionStatus.ready,
                   ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Saved generations are stored in your device storage. Clearing does not delete them on the server.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  OutlinedButton.icon(
-                    onPressed: historyCount > 0 ? onClearHistory : null,
-                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                    label: const Text('Clear Saved History'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFFFF7A7A),
-                      side: const BorderSide(color: Color(0xFF6E281F)),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      status.detail,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.textSecondary,
                       ),
                     ),
                   ),
                 ],
               ),
-            ),
-
-            const SizedBox(height: 32),
-            Center(
-              child: Text(
-                'Lumio v1.0.0 • Local ComfyUI Client',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textMuted.withValues(alpha: 0.8),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: checking ? null : _saveUrl,
+                  child: const Text('Save & test connection'),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
+        const SizedBox(height: 28),
+        _Label(
+          'MODELS',
+          trailing: TextButton.icon(
+            onPressed: checking ? null : c.checkServer,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: Text(checking ? 'Checking…' : 'Refresh'),
+          ),
+        ),
+        AppCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Column(
+            children: [
+              for (final model in AiModel.all) ...[
+                if (model != AiModel.all.first) const Divider(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    children: [
+                      ModelThumbnail(
+                        modelId: model.id,
+                        width: 40,
+                        height: 40,
+                        borderRadius: 10,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  model.name,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                if (model.hasLora) const LoraBadge(),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              model.backend,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      _Availability(
+                        status: status,
+                        available: c.isModelAvailable(model),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 28),
+        const _Label('STORAGE'),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$count ${count == 1 ? 'image' : 'images'} · ${formatBytes(c.storageBytes)}',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Generated images are saved on this phone. Clearing them does not delete anything on the generator PC.',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: count > 0 ? widget.onClearHistory : null,
+                icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                label: const Text('Clear library'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.danger,
+                  side: const BorderSide(color: AppColors.dangerBorder),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 32),
+        const Center(
+          child: Text(
+            'Lumio v1.0.0 · Local ComfyUI client',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Label extends StatelessWidget {
+  const _Label(this.text, {this.trailing});
+
+  final String text;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 4, bottom: 8),
+    child: SizedBox(
+      height: 36,
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.2,
+                color: AppColors.textMuted,
+              ),
+            ),
+          ),
+          ?trailing,
+        ],
       ),
+    ),
+  );
+}
+
+class _Availability extends StatelessWidget {
+  const _Availability({required this.status, required this.available});
+
+  final ConnectionStatus status;
+  final bool available;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = switch (status) {
+      ConnectionStatus.checking => ('Checking…', AppColors.textMuted),
+      ConnectionStatus.offline => ('Offline', AppColors.danger),
+      _ when available => ('Ready', AppColors.success),
+      _ => ('Unavailable', AppColors.warning),
+    };
+    return Text(
+      label,
+      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color),
     );
   }
 }

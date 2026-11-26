@@ -1,27 +1,60 @@
-# Flutter and Dart output
+# Flutter / Dart tooling and build output
 .dart_tool/
+.flutter-plugins
 .flutter-plugins-dependencies
+.packages
 .pub-cache/
 .pub/
 build/
 coverage/
 *.symbols
 *.map.json
+.fvm/
 
-# IDE and local SDK settings
+# IDE and editor settings
 .idea/
 *.iml
+*.ipr
+*.iws
 .vscode/
-android/local.properties
-android/.gradle/
-android/key.properties
+.history/
+*.swp
 
-# Android build output and generated plugin registration
+# Android
+android/local.properties
+android/key.properties
+android/.gradle/
+android/.kotlin/
+android/captures/
+android/app/.cxx/
 android/app/debug/
 android/app/profile/
 android/app/release/
 android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+*.jks
+*.keystore
+
+# iOS / macOS (if those platforms are added later)
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+**/xcuserdata/
+macos/Flutter/ephemeral/
+
+# Windows / Linux desktop (if added later)
+windows/flutter/ephemeral/
+linux/flutter/ephemeral/
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
 
 # OS files
 .DS_Store
 Thumbs.db
+desktop.ini

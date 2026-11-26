@@ -1,711 +1,377 @@
 import 'package:flutter/material.dart';
+
 import '../data/prompt_templates.dart';
 import '../models/ai_model.dart';
-import '../models/generation_controller.dart';
-import '../models/prompt_template.dart';
+import '../models/aspect.dart';
+import '../state/lumio_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/aspect_box.dart';
-import '../widgets/diffusion_matrix_loader.dart';
+import '../widgets/generating_view.dart';
 import '../widgets/model_art.dart';
 import '../widgets/model_card.dart';
-import '../widgets/step_progress.dart';
+import '../widgets/ui.dart';
 
 class GenerateScreen extends StatefulWidget {
   const GenerateScreen({
-    required this.promptController,
-    required this.modelId,
-    required this.ratio,
-    required this.steps,
-    required this.generationController,
-    required this.onModelChanged,
-    required this.onRatioChanged,
-    required this.onStepsChanged,
+    required this.controller,
     required this.onGenerate,
-    required this.onTemplateSelected,
     super.key,
   });
 
-  final TextEditingController promptController;
-  final String modelId;
-  final String ratio;
-  final int steps;
-  final GenerationController generationController;
-  final ValueChanged<String> onModelChanged;
-  final ValueChanged<String> onRatioChanged;
-  final ValueChanged<int> onStepsChanged;
-  final VoidCallback onGenerate;
-  final ValueChanged<PromptTemplate> onTemplateSelected;
+  final LumioController controller;
+  final Future<void> Function() onGenerate;
 
   @override
   State<GenerateScreen> createState() => _GenerateScreenState();
 }
 
 class _GenerateScreenState extends State<GenerateScreen> {
-  late String _selectedRatio;
-  late int _selectedSteps;
-  late String _selectedModelId;
+  final _scroll = ScrollController();
 
-  @override
-  void initState() {
-    super.initState();
-    _selectedRatio = widget.ratio;
-    _selectedSteps = widget.steps;
-    _selectedModelId = widget.modelId;
-    widget.promptController.addListener(_onPromptChanged);
-    widget.generationController.addListener(_onGenerationStateChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant GenerateScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.ratio != oldWidget.ratio && widget.ratio != _selectedRatio) {
-      _selectedRatio = widget.ratio;
-    }
-    if (widget.steps != oldWidget.steps && widget.steps != _selectedSteps) {
-      _selectedSteps = widget.steps;
-    }
-    if (widget.modelId != oldWidget.modelId && widget.modelId != _selectedModelId) {
-      _selectedModelId = widget.modelId;
-    }
-  }
+  LumioController get _c => widget.controller;
 
   @override
   void dispose() {
-    widget.promptController.removeListener(_onPromptChanged);
-    widget.generationController.removeListener(_onGenerationStateChanged);
+    _scroll.dispose();
     super.dispose();
   }
 
-  void _onPromptChanged() {
-    if (mounted) setState(() {});
+  Future<void> _generate() async {
+    FocusScope.of(context).unfocus();
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    await widget.onGenerate();
   }
 
-  void _onGenerationStateChanged() {
-    if (mounted) setState(() {});
-  }
-
-  void _selectRatio(String newRatio) {
-    if (widget.generationController.busy) return;
-    setState(() => _selectedRatio = newRatio);
-    widget.onRatioChanged(newRatio);
-  }
-
-  void _selectSteps(int newSteps) {
-    if (widget.generationController.busy) return;
-    setState(() => _selectedSteps = newSteps);
-    widget.onStepsChanged(newSteps);
-  }
-
-  void _selectModel(String newModelId) {
-    final ai = AiModel.fromId(newModelId);
-    setState(() {
-      _selectedModelId = newModelId;
-      if (!ai.hasLora) {
-        _selectedSteps = ai.defaultSteps;
-        widget.onStepsChanged(ai.defaultSteps);
-      }
-    });
-    widget.onModelChanged(newModelId);
-  }
-
-  void _showModelPicker(BuildContext context) {
+  void _showModelPicker() {
+    FocusScope.of(context).unfocus();
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppColors.borderLight,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                const Text(
-                  'Select Model',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                for (final item in AiModel.all) ...[
-                  ModelCard(
-                    model: item,
-                    selected: _selectedModelId == item.id,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionTitle('Select model'),
+              for (final model in AiModel.all)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: ModelCard(
+                    model: model,
+                    selected: _c.model == model,
+                    available: _c.isModelAvailable(model),
                     onTap: () {
-                      _selectModel(item.id);
-                      Navigator.pop(ctx);
+                      _c.selectModel(model);
+                      Navigator.pop(sheetContext);
                     },
                   ),
-                  const SizedBox(height: 10),
-                ],
-              ],
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _c,
+      builder: (context, _) {
+        final busy = _c.busy;
+        return Scaffold(
+          appBar: AppBar(title: Text(busy ? 'Generating' : 'Generate')),
+          body: SingleChildScrollView(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              child: busy
+                  ? GeneratingView(
+                      key: const ValueKey('generating'),
+                      aspectRatio: _c.aspect.value,
+                      completedSteps: _c.completedSteps,
+                      totalSteps: _c.totalSteps,
+                      statusMessage: _c.statusMessage,
+                      prompt: _c.prompt.text.trim(),
+                    )
+                  : KeyedSubtree(
+                      key: const ValueKey('form'),
+                      child: _buildForm(),
+                    ),
             ),
           ),
+          bottomNavigationBar: _buildBottomBar(busy),
         );
       },
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final currentModel = AiModel.fromId(_selectedModelId);
-    final promptLength = widget.promptController.text.length;
-    final isBusy = widget.generationController.busy;
-    final statusMsg = widget.generationController.statusMessage;
-    final completedSteps = widget.generationController.completedSteps;
-    final totalSteps = widget.generationController.totalSteps > 0
-        ? widget.generationController.totalSteps
-        : _selectedSteps;
-    final error = widget.generationController.error;
-
-    return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
-      appBar: AppBar(
-        backgroundColor: AppColors.scaffoldBackground,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: AppColors.textPrimary,
-            size: 20,
-          ),
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        title: const Text(
-          'Generate',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
+  Widget _buildForm() {
+    final model = _c.model;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _ModelSelector(model: model, onTap: _showModelPicker),
+        const SizedBox(height: 24),
+        ValueListenableBuilder(
+          valueListenable: _c.prompt,
+          builder: (context, value, _) => SectionTitle(
+            'Prompt',
+            trailing: Text(
+              '${value.text.length} / ${LumioController.maxPromptLength}',
+              style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+            ),
           ),
         ),
-        centerTitle: true,
-      ),
-      body: Stack(
-        children: [
-          // Bottom subtle warm glow
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 140,
-            child: IgnorePointer(
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(0.0, 1.3),
-                    radius: 1.1,
-                    colors: [
-                      AppColors.accent.withValues(alpha: 0.18),
-                      Colors.transparent,
-                    ],
-                  ),
+        TextField(
+          controller: _c.prompt,
+          minLines: 4,
+          maxLines: 7,
+          maxLength: LumioController.maxPromptLength,
+          textCapitalization: TextCapitalization.sentences,
+          style: const TextStyle(
+            fontSize: 15,
+            height: 1.45,
+            color: AppColors.textPrimary,
+          ),
+          decoration: const InputDecoration(
+            hintText:
+                'Describe the image you want, e.g. a serene coastal house carved into a cliff, soft morning light…',
+            counterText: '',
+          ),
+        ),
+        const SizedBox(height: 14),
+        const Text(
+          'Need ideas? Try one:',
+          style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 38,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: promptTemplates.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final template = promptTemplates[index];
+              return ActionChip(
+                avatar: Icon(
+                  template.icon,
+                  size: 16,
+                  color: AppColors.accentLight,
+                ),
+                label: Text(template.title),
+                onPressed: () => _c.applyTemplate(template),
+                backgroundColor: AppColors.surfaceCard,
+                side: const BorderSide(color: AppColors.border),
+                shape: const StadiumBorder(),
+                labelStyle: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 24),
+        const SectionTitle('Steps'),
+        Row(
+          children: [
+            for (final (index, steps) in model.supportedSteps.indexed) ...[
+              if (index > 0) const SizedBox(width: 12),
+              Expanded(
+                child: PillButton(
+                  label: '$steps (${AiModel.stepLabel(steps)})',
+                  selected: _c.steps == steps,
+                  onTap: model.supportedSteps.length > 1
+                      ? () => _c.setSteps(steps)
+                      : null,
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(top: 1),
+              child: Icon(
+                Icons.info_outline_rounded,
+                size: 15,
+                color: AppColors.textMuted,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                model.description,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  color: AppColors.textMuted,
                 ),
               ),
             ),
-          ),
-          SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Model Selector Dropdown Card
-                  Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: isBusy ? null : () => _showModelPicker(context),
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 11,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceCard,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: Row(
-                          children: [
-                            ModelThumbnail(
-                              modelId: currentModel.id,
-                              width: 40,
-                              height: 40,
-                              borderRadius: 10,
-                            ),
-                            const SizedBox(width: 12),
-                            Text(
-                              currentModel.name,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                            if (currentModel.hasLora) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.amberBadgeBg,
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                    color: AppColors.amberBadgeBorder,
-                                    width: 0.8,
-                                  ),
-                                ),
-                                child: const Text(
-                                  'LoRA',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.amberBadgeText,
-                                  ),
-                                ),
-                              ),
-                            ],
-                            const Spacer(),
-                            const Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              color: AppColors.textSecondary,
-                              size: 22,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        const SectionTitle('Aspect Ratio'),
+        Row(
+          children: [
+            for (final option in AspectOption.values) ...[
+              if (option != AspectOption.values.first)
+                const SizedBox(width: 10),
+              Expanded(
+                child: AspectBox(
+                  option: option,
+                  selected: _c.aspect == option,
+                  onTap: () => _c.setAspect(option),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
 
-                  const SizedBox(height: 22),
-
-                  // Prompt Section
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Prompt',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        '$promptLength / 1000',
-                        style: const TextStyle(
-                          fontSize: 12,
+  Widget _buildBottomBar(bool busy) {
+    final error = _c.error;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: const Alignment(0, 1.6),
+          radius: 1.3,
+          colors: [
+            AppColors.accent.withValues(alpha: busy ? 0.08 : 0.22),
+            Colors.transparent,
+          ],
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 250),
+            child: busy
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 16,
                           color: AppColors.textMuted,
-                          fontWeight: FontWeight.w500,
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 9),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceInput,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: TextField(
-                      controller: widget.promptController,
-                      enabled: !isBusy,
-                      minLines: 4,
-                      maxLines: 7,
-                      maxLength: 1000,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        height: 1.45,
-                        color: AppColors.textPrimary,
-                      ),
-                      decoration: const InputDecoration(
-                        hintText:
-                            'A serene coastal house carved into a cliff, soft morning light, cinematic, high detail…',
-                        counterText: '',
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.all(16),
-                      ),
-                    ),
-                  ),
-
-                  // Prompt templates quick row
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    height: 34,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: promptTemplates.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (ctx, idx) {
-                        final t = promptTemplates[idx];
-                        return Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: isBusy
-                                ? null
-                                : () {
-                                    widget.onTemplateSelected(t);
-                                    final newRatio = t.ratio == 'portrait'
-                                        ? '9:16'
-                                        : t.ratio == 'landscape'
-                                            ? '16:9'
-                                            : '1:1';
-                                    setState(() => _selectedRatio = newRatio);
-                                  },
-                            borderRadius: BorderRadius.circular(20),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.surfaceCard,
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: AppColors.border),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(t.icon, size: 14, color: AppColors.accentLight),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    t.title,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'You can leave this screen. Your image will open as soon as it is ready.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.4,
+                              color: AppColors.textMuted,
                             ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  // Steps Section
-                  const Text(
-                    'Steps',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      if (currentModel.hasLora) ...[
-                        Expanded(
-                          child: _StepPill(
-                            label: '8 (Optimized)',
-                            selected: _selectedSteps == 8,
-                            onTap: isBusy ? () {} : () => _selectSteps(8),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _StepPill(
-                            label: '25 (Quality)',
-                            selected: _selectedSteps == 25,
-                            onTap: isBusy ? () {} : () => _selectSteps(25),
-                          ),
-                        ),
-                      ] else ...[
-                        Expanded(
-                          child: _StepPill(
-                            label: '${currentModel.defaultSteps} (Quality)',
-                            selected: true,
-                            onTap: () {},
                           ),
                         ),
                       ],
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    ),
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
-                        Icons.info_outline_rounded,
-                        size: 14,
-                        color: AppColors.textMuted,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          currentModel.hasLora
-                              ? 'Steps are set automatically based on the selected model (LoRA optimized models use 8 steps).'
-                              : 'Standard ${currentModel.defaultSteps} steps for high-quality generation on ComfyUI.',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: AppColors.textMuted,
-                            height: 1.35,
-                          ),
-                        ),
+                      if (error != null) ...[
+                        ErrorBanner(error),
+                        const SizedBox(height: 12),
+                      ],
+                      GradientButton(
+                        label: 'Generate Image',
+                        onPressed: _generate,
                       ),
                     ],
                   ),
-
-                  const SizedBox(height: 24),
-
-                  // Aspect Ratio Section
-                  const Text(
-                    'Aspect Ratio',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      AspectBox(
-                        ratioKey: '1:1',
-                        label: '1:1',
-                        selected: _selectedRatio == '1:1' || _selectedRatio == 'square',
-                        onTap: () => _selectRatio('1:1'),
-                      ),
-                      const SizedBox(width: 10),
-                      AspectBox(
-                        ratioKey: '3:2',
-                        label: '3:2',
-                        selected: _selectedRatio == '3:2',
-                        onTap: () => _selectRatio('3:2'),
-                      ),
-                      const SizedBox(width: 10),
-                      AspectBox(
-                        ratioKey: '9:16',
-                        label: '9:16',
-                        selected: _selectedRatio == '9:16' || _selectedRatio == 'portrait',
-                        onTap: () => _selectRatio('9:16'),
-                      ),
-                      const SizedBox(width: 10),
-                      AspectBox(
-                        ratioKey: '16:9',
-                        label: '16:9',
-                        selected: _selectedRatio == '16:9' || _selectedRatio == 'landscape',
-                        onTap: () => _selectRatio('16:9'),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 28),
-
-                  if (error != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF2E1512),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFF6E281F)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.error_outline_rounded,
-                            color: Color(0xFFFF6B6B),
-                            size: 20,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              error,
-                              style: const TextStyle(
-                                color: Color(0xFFFFCCCC),
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-
-                  // Action Button
-                  Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: isBusy ? null : widget.onGenerate,
-                      borderRadius: BorderRadius.circular(28),
-                      child: Ink(
-                        height: 56,
-                        decoration: BoxDecoration(
-                          gradient: isBusy
-                              ? const LinearGradient(
-                                  colors: [Color(0xFF8A3D00), Color(0xFF7A2900)],
-                                )
-                              : AppColors.accentGradient,
-                          borderRadius: BorderRadius.circular(28),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.accent.withValues(alpha: isBusy ? 0.15 : 0.35),
-                              blurRadius: 18,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Center(
-                          child: isBusy
-                              ? Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.5,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Flexible(
-                                      child: Text(
-                                        statusMsg,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 14.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                )
-                              : const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.auto_awesome_rounded,
-                                      color: Colors.white,
-                                      size: 20,
-                                    ),
-                                    SizedBox(width: 8),
-                                    Text(
-                                      'Generate Image',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  // ChatGPT / DALL-E style dot-matrix diffusion canvas loader
-                  if (isBusy) ...[
-                    const SizedBox(height: 24),
-                    DiffusionMatrixLoader(
-                      progress: totalSteps > 0
-                          ? (completedSteps / totalSteps).clamp(0.0, 1.0)
-                          : 0.05,
-                      statusMessage: statusMsg,
-                      ratio: _selectedRatio,
-                      height: 270,
-                    ),
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceCard,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: StepProgress(
-                        completed: completedSteps,
-                        total: totalSteps,
-                      ),
-                    ),
-                  ],
-
-                  const SizedBox(height: 24),
-                ],
-              ),
-            ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _StepPill extends StatelessWidget {
-  const _StepPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+class _ModelSelector extends StatelessWidget {
+  const _ModelSelector({required this.model, required this.onTap});
 
-  final String label;
-  final bool selected;
+  final AiModel model;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(24),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 13),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.accent : AppColors.surfaceCard,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: selected ? AppColors.accent : AppColors.border,
+    final radius = BorderRadius.circular(18);
+    return Semantics(
+      button: true,
+      label: 'Model: ${model.name}. Tap to change.',
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          child: Ink(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceCard,
+              borderRadius: radius,
+              border: Border.all(color: AppColors.border),
             ),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: AppColors.accent.withValues(alpha: 0.25),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: selected ? Colors.white : AppColors.textSecondary,
-              ),
+            child: Row(
+              children: [
+                ModelThumbnail(
+                  modelId: model.id,
+                  width: 60,
+                  height: 44,
+                  borderRadius: 10,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          model.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (model.hasLora) ...[
+                        const SizedBox(width: 8),
+                        const LoraBadge(),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'Change',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.accentLight,
+                  ),
+                ),
+                const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: AppColors.accentLight,
+                ),
+              ],
             ),
           ),
         ),

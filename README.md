@@ -7,15 +7,12 @@
 ## ✨ Features
 
 - **Local AI Workflows (ComfyUI & Diffusers)**:
-  - **MOSS-Image**: Ultra-fast **8-step LoRA** generation (`moss_dnd_8step_lora`) or 25-step standard mode.
-  - **FIBO 2.0**: High-detail 25-step image synthesis.
+  - **MOSS Image**: Ultra-fast **8-step LoRA** generation (`moss_dnd_8step_lora`) or 25-step standard mode.
+  - **Fibo2 Image** (FIBO 2.0): High-detail 25-step image synthesis.
   - **Qwen Image**: Versatile 25-step generation.
-- **ChatGPT-Style Dot-Matrix Diffusion Loader**:
-  - Live animated 24×24 particle grid simulating latent diffusion waves in real-time.
-  - Floating progress capsule with live percentage (`x%`) and current step tracking (`Step 3 of 8`).
-  - Dynamically framed to the target aspect ratio (`1:1`, `3:2`, `9:16`, `16:9`).
+- **Calm generation view**: a softly glowing placeholder framed to the target aspect ratio (`1:1`, `9:16`, `16:9`), a shimmering "Creating image" title and live step progress. You can leave the screen; a progress tile shows in the Library and the image opens when ready.
 - **Real-Time Step Updates**: Server-Sent Events (SSE) stream progress and intermediate states directly from ComfyUI to the mobile UI.
-- **Local Gallery**: Save, inspect, and export generated artworks directly to your phone's photo library.
+- **Local Gallery**: Search, filter by model, inspect, and export generated artworks to your phone's photo library.
 - **Modern Design**: Deep forest-green surfaces (`#09120F`), glowing orange accents (`#FF5C00`), and clean responsive layouts.
 
 ---
@@ -33,7 +30,13 @@
 
 ### Run on Device
 
-Replace with your computer's local IP address:
+```bash
+flutter run
+```
+
+Then open **Settings → Server** in the app, enter your computer's local address (for example `http://192.168.1.10:8000`) and tap **Save & test connection**. The address is remembered.
+
+Optionally bake in a default address at build time (a saved address in Settings still takes priority):
 
 ```bash
 flutter run --dart-define=API_BASE_URL=http://192.168.29.196:8000
@@ -60,16 +63,18 @@ adb install -r build/app/outputs/flutter-apk/app-release.apk
 
 ```
 lib/
-├── data/              # Curated prompt templates and presets
-├── models/            # AI model configurations and reactive GenerationController
+├── data/              # Curated prompt templates
+├── models/            # AI models, aspect ratios, job fields, prompt templates
+├── services/          # Lumio API client (HTTP + SSE) and on-device history storage
+├── state/             # LumioController: the single source of app state
 ├── screens/
 │   ├── create_screen.dart        # Home dashboard with model selector and hero banner
 │   ├── generate_screen.dart      # Generation workspace with aspect ratios and live loader
 │   ├── library_screen.dart       # Local image gallery and filtering
 │   ├── image_detail_screen.dart  # Full-screen image viewer and save actions
-│   └── settings_screen.dart      # ComfyUI workflow status and storage controls
-├── theme/             # Design tokens, gradients, and brand colors
-└── widgets/           # Diffusion matrix loader, vector brand logo, and model thumbnails
+│   └── settings_screen.dart      # Server address, model status and storage controls
+├── theme/             # Design tokens and Material component themes
+└── widgets/           # Shared UI kit (ui.dart), loader, logo, thumbnails, image tiles
 ```
 
 ---

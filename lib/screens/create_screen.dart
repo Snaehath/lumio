@@ -1,241 +1,261 @@
 import 'package:flutter/material.dart';
+
 import '../models/ai_model.dart';
+import '../state/lumio_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/brand_logo.dart';
 import '../widgets/model_art.dart';
 import '../widgets/model_card.dart';
+import '../widgets/ui.dart';
 
+/// Home tab. On normal phones everything fits on one screen (the hero
+/// absorbs the spare height); on very short screens or with large text it
+/// falls back to a scrolling layout.
 class CreateScreen extends StatelessWidget {
   const CreateScreen({
-    required this.selectedModelId,
-    required this.checkingServer,
-    required this.serverOnline,
-    required this.comfyOnline,
-    required this.onCheckServer,
-    required this.onModelChanged,
-    required this.onStartCreate,
+    required this.controller,
+    required this.onCreate,
+    required this.onOpenSettings,
     super.key,
   });
 
-  final String selectedModelId;
-  final bool checkingServer;
-  final bool? serverOnline;
-  final bool? comfyOnline;
-  final VoidCallback onCheckServer;
-  final ValueChanged<String> onModelChanged;
-  final VoidCallback onStartCreate;
+  final LumioController controller;
+  final VoidCallback onCreate;
+  final VoidCallback onOpenSettings;
+
+  static const _minFitHeight = 600.0;
 
   @override
   Widget build(BuildContext context) {
+    final bottom = _ModelPicker(controller: controller, onCreate: onCreate);
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Proportionally scale hero height so the layout fits comfortably
-        // across screen heights without leaving awkward dead space or forcing scrolling
-        final heroHeight = (constraints.maxHeight * 0.33).clamp(200.0, 255.0);
-
+        final textScale = MediaQuery.textScalerOf(context).scale(1);
+        final fits =
+            constraints.maxHeight >= _minFitHeight * textScale.clamp(1.0, 2.0);
+        final hero = _Hero(
+          status: controller.connection,
+          onCheckServer: controller.checkServer,
+          onOpenSettings: onOpenSettings,
+        );
+        if (fits) {
+          return Column(
+            children: [
+              Expanded(child: hero),
+              bottom,
+            ],
+          );
+        }
         return SingleChildScrollView(
-          physics: const ClampingScrollPhysics(),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Top Bar
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
-                  child: Row(
+          child: Column(
+            children: [
+              SizedBox(height: 300, child: hero),
+              bottom,
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Hero extends StatelessWidget {
+  const _Hero({
+    required this.status,
+    required this.onCheckServer,
+    required this.onOpenSettings,
+  });
+
+  final ConnectionStatus status;
+  final VoidCallback onCheckServer;
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const HeroArtwork(),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 8, 0),
+              child: Row(
+                children: [
+                  const LumioLogo(size: 30),
+                  const SizedBox(width: 10),
+                  const Text(
+                    'Lumio',
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.8,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: _StatusPill(status: status, onTap: onCheckServer),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Settings',
+                    onPressed: onOpenSettings,
+                    icon: const Icon(Icons.settings_outlined),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Align(
+                alignment: Alignment.bottomLeft,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const LumioLogo(size: 28),
-                      const SizedBox(width: 10),
-                      const Text(
-                        'Lumio',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.8,
-                          color: AppColors.textPrimary,
+                      // Shrinks on short screens instead of overflowing.
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.bottomLeft,
+                          child: Text(
+                            'Create\nstunning images\non your device',
+                            style: TextStyle(
+                              fontSize: 32,
+                              height: 1.1,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -1,
+                              color: Colors.white,
+                              shadows: [
+                                Shadow(
+                                  color: Colors.black.withValues(alpha: 0.4),
+                                  blurRadius: 16,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      // ComfyUI status pill
-                      InkWell(
-                        onTap: onCheckServer,
-                        borderRadius: BorderRadius.circular(20),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceElevated,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.border),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 7,
-                                height: 7,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: checkingServer
-                                      ? Colors.amber
-                                      : (serverOnline == true && (comfyOnline != false))
-                                      ? AppColors.statusOnline
-                                      : AppColors.statusOffline,
-                                  boxShadow: (serverOnline == true && (comfyOnline != false))
-                                      ? [
-                                          BoxShadow(
-                                            color: AppColors.statusOnline.withValues(alpha: 0.5),
-                                            blurRadius: 5,
-                                          ),
-                                        ]
-                                      : null,
-                                ),
-                              ),
-                              const SizedBox(width: 7),
-                              Text(
-                                checkingServer
-                                    ? 'Checking…'
-                                    : (serverOnline != true)
-                                    ? 'Offline'
-                                    : comfyOnline == true
-                                    ? 'ComfyUI • Local'
-                                    : 'API online',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
+                      const SizedBox(height: 12),
+                      Container(
+                        width: 44,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          gradient: AppColors.accentGradient,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'High-quality image generation\nwith local ComfyUI workflows.',
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 1.4,
+                          color: Colors.white.withValues(alpha: 0.8),
                         ),
                       ),
                     ],
                   ),
                 ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
 
-                // Hero Artwork & Editorial Headline
-                Stack(
-                  children: [
-                    HeroArtworkHeader(height: heroHeight),
-                    Positioned(
-                      bottom: 14,
-                      left: 20,
-                      right: 20,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Create\nstunning images\non your device',
-                            style: TextStyle(
-                              fontSize: 28,
-                              height: 1.12,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.8,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'High-quality image generation with local ComfyUI workflows.',
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.35,
-                              color: Colors.white.withValues(alpha: 0.74),
-                              fontWeight: FontWeight.w400,
-                            ),
-                          ),
-                        ],
-                      ),
+class _ModelPicker extends StatelessWidget {
+  const _ModelPicker({required this.controller, required this.onCreate});
+
+  final LumioController controller;
+  final VoidCallback onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionTitle('Select a model'),
+          for (final model in AiModel.all)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: ModelCard(
+                model: model,
+                selected: controller.model == model,
+                available: controller.isModelAvailable(model),
+                onTap: () => controller.selectModel(model),
+              ),
+            ),
+          const SizedBox(height: 6),
+          GradientButton(
+            label: controller.busy ? 'View progress' : 'Create Image',
+            icon: controller.busy
+                ? Icons.hourglass_top_rounded
+                : Icons.auto_awesome_rounded,
+            trailingIcon: Icons.chevron_right_rounded,
+            onPressed: onCreate,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.status, required this.onTap});
+
+  final ConnectionStatus status;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: '${status.detail} Tap to check again.',
+      child: Semantics(
+        button: true,
+        label: 'Server status: ${status.label}',
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: status == ConnectionStatus.checking ? null : onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceElevated.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                StatusDot(status.color, glow: status == ConnectionStatus.ready),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    status.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
                     ),
-                  ],
-                ),
-
-                // Model Selection & CTA
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Select a model',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      for (final item in AiModel.all) ...[
-                        ModelCard(
-                          model: item,
-                          selected: selectedModelId == item.id,
-                          onTap: () => onModelChanged(item.id),
-                        ),
-                        if (item != AiModel.all.last) const SizedBox(height: 11),
-                      ],
-
-                      const SizedBox(height: 20),
-
-                      // Bottom CTA button: "✦ Create Image >"
-                      Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          onTap: onStartCreate,
-                          borderRadius: BorderRadius.circular(28),
-                          child: Ink(
-                            height: 56,
-                            decoration: BoxDecoration(
-                              gradient: AppColors.accentGradient,
-                              borderRadius: BorderRadius.circular(28),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppColors.accent.withValues(alpha: 0.35),
-                                  blurRadius: 18,
-                                  offset: const Offset(0, 6),
-                                ),
-                              ],
-                            ),
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.auto_awesome_rounded,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
-                                SizedBox(width: 10),
-                                Text(
-                                  'Create Image',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                SizedBox(width: 6),
-                                Icon(
-                                  Icons.chevron_right_rounded,
-                                  color: Colors.white,
-                                  size: 22,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
                 ),
               ],
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

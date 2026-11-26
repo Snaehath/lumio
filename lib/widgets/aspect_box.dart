@@ -1,100 +1,79 @@
 import 'package:flutter/material.dart';
+
+import '../models/aspect.dart';
 import '../theme/app_theme.dart';
 
 class AspectBox extends StatelessWidget {
   const AspectBox({
-    required this.ratioKey,
-    required this.label,
+    required this.option,
     required this.selected,
     required this.onTap,
     super.key,
   });
 
-  final String ratioKey;
-  final String label;
+  final AspectOption option;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+
+  static const _iconSide = 22.0;
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
+    final ratio = option.value;
+    final color = selected ? AppColors.accent : AppColors.textMuted;
+    final radius = BorderRadius.circular(16);
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Aspect ratio ${option.label}',
+      excludeSemantics: true,
       child: Material(
-        color: Colors.transparent,
+        type: MaterialType.transparency,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: radius,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
             padding: const EdgeInsets.symmetric(vertical: 14),
             decoration: BoxDecoration(
-              color: AppColors.surfaceCard,
-              borderRadius: BorderRadius.circular(16),
+              color: selected ? AppColors.accentSoft : AppColors.surfaceCard,
+              borderRadius: radius,
               border: Border.all(
                 color: selected ? AppColors.accent : AppColors.border,
-                width: selected ? 1.6 : 1.0,
+                width: selected ? 1.6 : 1,
               ),
-              boxShadow: selected
-                  ? [
-                      BoxShadow(
-                        color: AppColors.accent.withValues(alpha: 0.18),
-                        blurRadius: 10,
-                        offset: const Offset(0, 2),
-                      ),
-                    ]
-                  : null,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _buildShapeIcon(),
+                SizedBox.square(
+                  dimension: _iconSide,
+                  child: Center(
+                    child: Container(
+                      width: ratio >= 1 ? _iconSide : _iconSide * ratio,
+                      height: ratio >= 1 ? _iconSide / ratio : _iconSide,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: color, width: 1.6),
+                      ),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Text(
-                  label,
+                  option.label,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: FontWeight.w700,
-                    color: selected ? AppColors.accentLight : AppColors.textSecondary,
+                    color: selected
+                        ? AppColors.accentLight
+                        : AppColors.textSecondary,
                   ),
                 ),
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildShapeIcon() {
-    double w = 22;
-    double h = 22;
-
-    switch (ratioKey) {
-      case '1:1':
-        w = 20;
-        h = 20;
-        break;
-      case '3:2':
-        w = 24;
-        h = 16;
-        break;
-      case '9:16':
-        w = 15;
-        h = 24;
-        break;
-      case '16:9':
-        w = 26;
-        h = 15;
-        break;
-    }
-
-    return Container(
-      width: w,
-      height: h,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(
-          color: selected ? AppColors.accent : AppColors.textMuted,
-          width: 1.6,
         ),
       ),
     );

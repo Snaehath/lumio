@@ -1,510 +1,555 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
+
 import '../models/ai_model.dart';
+import '../models/job.dart';
+import '../state/lumio_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/job_image.dart';
+import '../widgets/model_art.dart';
+import '../widgets/ui.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({
-    required this.images,
-    required this.allHistory,
-    required this.totalCount,
-    required this.filter,
-    required this.api,
-    required this.onFilterChanged,
-    required this.onClearAll,
+    required this.controller,
     required this.onCreate,
+    required this.onShowProgress,
     required this.onOpenImage,
     required this.onSaveImage,
     super.key,
   });
 
-  final List<Map<String, dynamic>> images;
-  final List<Map<String, dynamic>> allHistory;
-  final int totalCount;
-  final String filter;
-  final String api;
-  final ValueChanged<String> onFilterChanged;
-  final VoidCallback onClearAll;
+  final LumioController controller;
   final VoidCallback onCreate;
-  final ValueChanged<Map<String, dynamic>> onOpenImage;
-  final Future<void> Function(Map<String, dynamic>) onSaveImage;
+  final VoidCallback onShowProgress;
+  final ValueChanged<Job> onOpenImage;
+  final ValueChanged<Job> onSaveImage;
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
 }
 
 class _LibraryScreenState extends State<LibraryScreen> {
+  static const _all = 'all';
+  static const _gridPadding = 16.0;
+  static const _gridSpacing = 12.0;
+
+  final _search = TextEditingController();
   bool _searchOpen = false;
-  final _searchController = TextEditingController();
-  String _searchQuery = '';
+  bool _compact = false;
+  String _filter = _all;
 
   @override
   void dispose() {
-    _searchController.dispose();
+    _search.dispose();
     super.dispose();
   }
 
-  String _formatStorage(List<Map<String, dynamic>> items) {
-    var totalBytes = 0;
-    for (final item in items) {
-      final path = item['image_path'];
-      if (path is String) {
-        try {
-          final file = File(path);
-          if (file.existsSync()) {
-            totalBytes += file.lengthSync();
-          }
-        } catch (_) {}
-      }
-    }
-    if (totalBytes >= 1024 * 1024 * 1024) {
-      return '${(totalBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
-    }
-    final mb = totalBytes / (1024 * 1024);
-    return '${mb.toStringAsFixed(1)} MB';
-  }
-
-  int _countForModel(String modelId) {
-    if (modelId == 'all') return widget.allHistory.length;
-    return widget.allHistory.where((i) => i['model'] == modelId).length;
-  }
+  void _toggleSearch() => setState(() {
+    _searchOpen = !_searchOpen;
+    if (!_searchOpen) _search.clear();
+  });
 
   @override
   Widget build(BuildContext context) {
-    final filteredImages = widget.images.where((item) {
-      if (_searchQuery.isEmpty) return true;
-      final prompt = (item['prompt'] as String? ?? '').toLowerCase();
-      return prompt.contains(_searchQuery.toLowerCase());
-    }).toList();
+    final history = widget.controller.history;
+    final query = _search.text.trim().toLowerCase();
 
-    final storageText = _formatStorage(widget.allHistory);
+    final counts = <String, int>{};
+    for (final job in history) {
+      counts.update(job.modelId, (n) => n + 1, ifAbsent: () => 1);
+    }
+    // Only offer filters for models that actually have images.
+    final filterModels = [
+      for (final model in [...AiModel.all, AiModel.sana])
+        if (counts.containsKey(model.id)) model,
+    ];
+    final filter = counts.containsKey(_filter) ? _filter : _all;
+    // Show the in-progress tile only where the new image will land.
+    final busy =
+        widget.controller.busy &&
+        query.isEmpty &&
+        (filter == _all || filter == widget.controller.model.id);
+    final visible = [
+      for (final job in history)
+        if ((filter == _all || job.modelId == filter) &&
+            (query.isEmpty || job.prompt.toLowerCase().contains(query)))
+          job,
+    ];
 
-    return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
-      body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            // Top Bar
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Text(
-                          'Library',
-                          style: TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.8,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          icon: Icon(
-                            _searchOpen ? Icons.close_rounded : Icons.search_rounded,
-                            color: AppColors.textPrimary,
-                            size: 24,
-                          ),
-                          onPressed: () {
-                            setState(() {
-                              _searchOpen = !_searchOpen;
-                              if (!_searchOpen) {
-                                _searchQuery = '';
-                                _searchController.clear();
-                              }
-                            });
-                          },
-                        ),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.grid_view_rounded,
-                            color: AppColors.textPrimary,
-                            size: 22,
-                          ),
-                          onPressed: () {},
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${widget.totalCount} ${widget.totalCount == 1 ? 'image' : 'images'} • $storageText',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    if (_searchOpen) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceInput,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: TextField(
-                          controller: _searchController,
-                          autofocus: true,
-                          style: const TextStyle(
-                            color: AppColors.textPrimary,
-                            fontSize: 14,
-                          ),
-                          onChanged: (val) => setState(() => _searchQuery = val),
-                          decoration: const InputDecoration(
-                            hintText: 'Search prompts…',
-                            prefixIcon: Icon(
-                              Icons.search_rounded,
-                              size: 18,
-                              color: AppColors.textMuted,
-                            ),
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
-                            ),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                          ),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 14),
-                    // Filter Pills Row
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _buildFilterChip('all', 'All (${_countForModel('all')})'),
-                          const SizedBox(width: 8),
-                          _buildFilterChip('moss', 'MOSS (${_countForModel('moss')})'),
-                          const SizedBox(width: 8),
-                          _buildFilterChip('fibo2', 'Fibo2 (${_countForModel('fibo2')})'),
-                          const SizedBox(width: 8),
-                          _buildFilterChip('qwen_image', 'Qwen (${_countForModel('qwen_image')})'),
-                          if (_countForModel('sana') > 0) ...[
-                            const SizedBox(width: 8),
-                            _buildFilterChip('sana', 'SANA (${_countForModel('sana')})'),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+    // Decode thumbnails at tile size instead of full resolution.
+    final columns = _compact ? 3 : 2;
+    final tileWidth =
+        (MediaQuery.sizeOf(context).width -
+            _gridPadding * 2 -
+            _gridSpacing * (columns - 1)) /
+        columns;
+    final cacheWidth = (tileWidth * MediaQuery.devicePixelRatioOf(context))
+        .round();
 
-            // Content
-            if (widget.totalCount == 0)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 64,
-                          height: 64,
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceElevated,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.border),
-                          ),
-                          child: const Icon(
-                            Icons.photo_library_outlined,
-                            size: 28,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        const Text(
-                          'Your images will live here',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Generate stunning images with ComfyUI and they will be saved here.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 13.5,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        FilledButton.icon(
-                          onPressed: widget.onCreate,
-                          icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                          label: const Text('Create an image'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.accent,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 12,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              )
-            else if (filteredImages.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: Text(
-                    _searchQuery.isNotEmpty
-                        ? 'No images match "$_searchQuery"'
-                        : 'No ${_filterName(widget.filter)} images yet.',
-                    style: const TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-                sliver: SliverGrid.builder(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 0.72,
-                  ),
-                  itemCount: filteredImages.length,
-                  itemBuilder: (context, index) {
-                    final image = filteredImages[index];
-                    return _buildImageCard(context, image);
-                  },
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFilterChip(String key, String label) {
-    final selected = widget.filter == key;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => widget.onFilterChanged(key),
-        borderRadius: BorderRadius.circular(20),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.accent : AppColors.surfaceCard,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: selected ? AppColors.accent : AppColors.border,
-            ),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: AppColors.accent.withValues(alpha: 0.25),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? Colors.white : AppColors.textSecondary,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildImageCard(BuildContext context, Map<String, dynamic> image) {
-    return Material(
-      color: AppColors.surfaceCard,
-      borderRadius: BorderRadius.circular(18),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => widget.onOpenImage(image),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Hero image
-            _imageFor(image),
-
-            // Top gradient overlay for subtle depth
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 48,
-              child: Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0x77000000),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-
-            // Model badge top-left
-            Positioned(
-              top: 8,
-              left: 8,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.6),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.12),
-                    width: 0.8,
-                  ),
-                ),
-                child: Text(
-                  AiModel.fromId(image['model'] as String? ?? 'moss').name,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-
-            // Bottom gradient overlay for prompt readability
-            Positioned(
-              bottom: 0,
-              left: 0,
-              right: 0,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(10, 24, 10, 10),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Color(0x99000000),
-                      Color(0xDD000000),
-                    ],
-                  ),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        image['prompt'] as String? ?? 'Untitled',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          height: 1.3,
-                        ),
+                      child: ScreenTitle(
+                        'Library',
+                        subtitle:
+                            '${history.length} ${history.length == 1 ? 'image' : 'images'} · ${formatBytes(widget.controller.storageBytes)}',
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    // Quick Download button overlay on bottom right
-                    Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: () => widget.onSaveImage(image),
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.black.withValues(alpha: 0.65),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.2),
-                              width: 0.8,
-                            ),
-                          ),
-                          child: const Icon(
-                            Icons.download_rounded,
-                            size: 16,
-                            color: Colors.white,
-                          ),
-                        ),
+                    IconSquareButton(
+                      icon: _searchOpen
+                          ? Icons.close_rounded
+                          : Icons.search_rounded,
+                      tooltip: _searchOpen ? 'Close search' : 'Search prompts',
+                      active: _searchOpen,
+                      onPressed: history.isEmpty ? null : _toggleSearch,
+                    ),
+                    const SizedBox(width: 10),
+                    IconSquareButton(
+                      icon: _compact
+                          ? Icons.grid_view_rounded
+                          : Icons.apps_rounded,
+                      tooltip: _compact ? 'Larger tiles' : 'Smaller tiles',
+                      onPressed: history.isEmpty
+                          ? null
+                          : () => setState(() => _compact = !_compact),
+                    ),
+                  ],
+                ),
+                if (_searchOpen) ...[
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _search,
+                    autofocus: true,
+                    onChanged: (_) => setState(() {}),
+                    textInputAction: TextInputAction.search,
+                    decoration: const InputDecoration(
+                      hintText: 'Search prompts…',
+                      prefixIcon: Icon(Icons.search_rounded, size: 20),
+                      contentPadding: EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (filterModels.length > 1)
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _FilterBarDelegate(
+              ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 10,
+                ),
+                children: [
+                  _FilterChip(
+                    label: 'All',
+                    count: history.length,
+                    selected: filter == _all,
+                    onTap: () => setState(() => _filter = _all),
+                  ),
+                  for (final model in filterModels) ...[
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      label: model.shortName,
+                      modelId: model.id,
+                      count: counts[model.id]!,
+                      selected: filter == model.id,
+                      onTap: () => setState(() => _filter = model.id),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        if (history.isEmpty && !busy)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: _EmptyLibrary(onCreate: widget.onCreate),
+          )
+        else if (visible.isEmpty && !busy)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'No images match “${_search.text.trim()}”.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 14,
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () => setState(_search.clear),
+                      child: const Text('Clear search'),
                     ),
                   ],
                 ),
               ),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              _gridPadding,
+              8,
+              _gridPadding,
+              24,
+            ),
+            sliver: SliverGrid.builder(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisSpacing: _gridSpacing,
+                crossAxisSpacing: _gridSpacing,
+                childAspectRatio: _compact ? 0.8 : 0.85,
+              ),
+              itemCount: visible.length + (busy ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (busy && index == 0) {
+                  return _PendingTile(
+                    controller: widget.controller,
+                    onTap: widget.onShowProgress,
+                  );
+                }
+                final job = visible[index - (busy ? 1 : 0)];
+                return _ImageTile(
+                  key: ValueKey(job.id),
+                  job: job,
+                  baseUrl: widget.controller.api.baseUrl,
+                  cacheWidth: cacheWidth,
+                  showSave: !_compact,
+                  onTap: () => widget.onOpenImage(job),
+                  onSave: () => widget.onSaveImage(job),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ImageTile extends StatelessWidget {
+  const _ImageTile({
+    required this.job,
+    required this.baseUrl,
+    required this.cacheWidth,
+    required this.showSave,
+    required this.onTap,
+    required this.onSave,
+    super.key,
+  });
+
+  final Job job;
+  final String baseUrl;
+  final int cacheWidth;
+  final bool showSave;
+  final VoidCallback onTap;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          JobImage(job: job, baseUrl: baseUrl, cacheWidth: cacheWidth),
+          // Ink must sit above the image to be visible.
+          Material(
+            type: MaterialType.transparency,
+            child: Semantics(
+              button: true,
+              label: job.prompt.isEmpty
+                  ? 'Open image'
+                  : 'Open image: ${job.prompt}',
+              excludeSemantics: true,
+              child: InkWell(onTap: onTap),
+            ),
+          ),
+          if (showSave)
+            Positioned(
+              right: 8,
+              bottom: 8,
+              child: IconButton(
+                tooltip: 'Save to gallery',
+                onPressed: onSave,
+                icon: const Icon(Icons.download_rounded, size: 18),
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.black.withValues(alpha: 0.6),
+                  foregroundColor: Colors.white,
+                  fixedSize: const Size.square(36),
+                  minimumSize: const Size.square(36),
+                  side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyLibrary extends StatelessWidget {
+  const _EmptyLibrary({required this.onCreate});
+
+  final VoidCallback onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceElevated,
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.border),
+              ),
+              child: const Icon(
+                Icons.photo_library_outlined,
+                size: 28,
+                color: AppColors.textMuted,
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Your images will live here',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Everything you generate is saved to this phone automatically.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: onCreate,
+              icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+              label: const Text('Create an image'),
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _imageFor(Map<String, dynamic> image) {
-    final path = image['image_path'];
-    if (path is String) {
-      return Image.file(
-        File(path),
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _fallbackImage(),
-      );
-    }
-    final url = image['image_url'];
-    if (url is String) {
-      return Image.network(
-        '${widget.api}$url',
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _fallbackImage(),
-      );
-    }
-    return _fallbackImage();
-  }
+class _FilterBarDelegate extends SliverPersistentHeaderDelegate {
+  const _FilterBarDelegate(this.child);
 
-  Widget _fallbackImage() {
-    return Container(
-      color: AppColors.surfaceElevated,
-      child: const Center(
-        child: Icon(
-          Icons.image_not_supported_outlined,
-          color: AppColors.textMuted,
-          size: 28,
+  final Widget child;
+
+  @override
+  double get minExtent => 60;
+
+  @override
+  double get maxExtent => 60;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) => ColoredBox(color: AppColors.scaffoldBackground, child: child);
+
+  @override
+  bool shouldRebuild(covariant _FilterBarDelegate oldDelegate) =>
+      oldDelegate.child != child;
+}
+
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+    this.modelId,
+  });
+
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+  final String? modelId;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(20);
+    final foreground = selected ? Colors.white : AppColors.textSecondary;
+    final model = modelId;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$label, $count images',
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: EdgeInsets.fromLTRB(model == null ? 14 : 5, 4, 6, 4),
+            decoration: BoxDecoration(
+              color: selected ? AppColors.accent : AppColors.surfaceCard,
+              borderRadius: radius,
+              border: Border.all(
+                color: selected ? AppColors.accent : AppColors.border,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (model != null) ...[
+                  ModelThumbnail(
+                    modelId: model,
+                    width: 26,
+                    height: 26,
+                    borderRadius: 13,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: foreground,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  constraints: const BoxConstraints(minWidth: 24),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? Colors.white.withValues(alpha: 0.22)
+                        : AppColors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '$count',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: foreground,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
+}
 
-  String _filterName(String filter) => switch (filter) {
-    'moss' => 'MOSS',
-    'fibo2' => 'Fibo2',
-    'qwen_image' => 'Qwen',
-    'sana' => 'SANA',
-    _ => 'All',
-  };
+/// Placeholder for the image that is still rendering.
+class _PendingTile extends StatelessWidget {
+  const _PendingTile({required this.controller, required this.onTap});
+
+  final LumioController controller;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = controller.totalSteps;
+    // Indeterminate until the first step arrives.
+    final progress = total > 0 && controller.completedSteps > 0
+        ? controller.completedSteps / total
+        : null;
+    return Semantics(
+      button: true,
+      label: 'Image in progress. Open progress.',
+      excludeSemantics: true,
+      child: Material(
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        color: AppColors.surfaceCard,
+        child: InkWell(
+          onTap: onTap,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(-0.4, -0.5),
+                radius: 1.2,
+                colors: [
+                  AppColors.accent.withValues(alpha: 0.35),
+                  AppColors.surfaceCard,
+                ],
+              ),
+              border: Border.all(color: AppColors.border),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox.square(
+                    dimension: 36,
+                    child: CircularProgressIndicator(
+                      value: progress,
+                      strokeWidth: 3,
+                      backgroundColor: AppColors.surfaceElevated,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Creating…',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  if (total > 0) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Step ${controller.completedSteps} of $total',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

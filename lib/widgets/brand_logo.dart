@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
-/// Lumio brand mark: high-resolution glowing 3-petal seedling logo
+/// Lumio brand mark, with a painted fallback if the asset fails to load.
 class LumioLogo extends StatelessWidget {
   const LumioLogo({this.size = 28, super.key});
 
@@ -13,6 +13,8 @@ class LumioLogo extends StatelessWidget {
       'assets/images/lumio_logo.png',
       width: size,
       height: size,
+      // The asset is large; decode it at display size only.
+      cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
       fit: BoxFit.contain,
       errorBuilder: (_, _, _) => CustomPaint(
         size: Size(size, size),

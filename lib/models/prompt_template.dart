@@ -1,17 +1,17 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+
+import 'aspect.dart';
 
 class PromptTemplate {
   const PromptTemplate({
     required this.title,
-    required this.tag,
     required this.icon,
-    required this.ratio,
+    required this.aspect,
     required this.prompt,
   });
 
   final String title;
-  final String tag;
   final IconData icon;
-  final String ratio;
+  final AspectOption aspect;
   final String prompt;
 }
